@@ -2,7 +2,7 @@ import { router, useNavigation } from 'expo-router';
 import { useEvent } from 'expo';
 import { VideoView, useVideoPlayer, type VideoViewProps } from 'expo-video';
 import { useEffect, useRef } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '../components/Button';
 import { EventLog } from '../components/EventLog';
@@ -91,6 +91,17 @@ export default function VideoScreen() {
       />
       <Text style={styles.status}>{isPlaying ? 'Playing' : 'Paused'}</Text>
 
+      {Platform.OS === 'android' ? (
+        <View style={styles.androidNote}>
+          <Text style={styles.androidNoteText}>
+            On Android, PiP moves the whole app into the PiP window, and you cannot use the app while
+            it is there. So you cannot open another screen while PiP is active, and the iOS problem
+            does not happen. Tap the PiP window, then the expand button: the app comes back on this
+            screen.
+          </Text>
+        </View>
+      ) : null}
+
       <View style={styles.buttons}>
         <Button title="Start Picture in Picture" onPress={startPictureInPicture} />
         <Button
@@ -119,4 +130,6 @@ const styles = StyleSheet.create({
   status: { color: '#8e8e93', textAlign: 'center' },
   buttons: { gap: 10 },
   note: { fontSize: 13, color: '#8e8e93', lineHeight: 18 },
+  androidNote: { backgroundColor: '#e8f2ff', borderRadius: 12, padding: 12 },
+  androidNoteText: { fontSize: 14, lineHeight: 20 },
 });

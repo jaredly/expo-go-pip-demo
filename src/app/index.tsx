@@ -1,7 +1,7 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { router } from 'expo-router';
 import { isPictureInPictureSupported } from 'expo-video';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '../components/Button';
 import { EventLog } from '../components/EventLog';
@@ -31,6 +31,11 @@ export default function Home() {
         <Text style={styles.actual}>
           Actual: PiP closes, and the app stays on “More lessons”. The log shows “PiP stopped” but no
           “restore requested”.
+        </Text>
+        <Text style={styles.androidStep}>
+          Android does not have this problem. Android PiP moves the whole app into the PiP window, so
+          you cannot navigate in the app while PiP is active.
+          {Platform.OS === 'android' ? ' Run the demo on an iPhone or iPad to see the problem.' : ''}
         </Text>
       </View>
 
@@ -62,6 +67,7 @@ const styles = StyleSheet.create({
   step: { fontSize: 14 },
   expected: { fontSize: 14, color: '#248a3d', marginTop: 4 },
   actual: { fontSize: 14, color: '#d70015' },
+  androidStep: { fontSize: 13, color: '#8e8e93', marginTop: 4 },
   info: { backgroundColor: '#fff8e1', borderColor: '#ffd60a' },
   infoText: { fontSize: 13 },
 });

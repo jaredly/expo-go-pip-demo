@@ -100,6 +100,18 @@ The patch changes native code, so it only takes effect in a local development bu
 precompiled Expo modules on iOS by default, and without this setting the patched Swift sources
 would not be compiled.
 
+## Android
+
+Android does not have this problem, so the steps above are iOS only. On Android, PiP moves the
+whole activity into the PiP window, and the user cannot use the app while it is there: tapping the
+window only shows the expand and close buttons. So the user cannot open another screen in the app
+while PiP is active. When they tap expand, the activity comes back on the screen it was showing,
+which is the video screen.
+
+While PiP is active, expo-video hides the app's other views so that only the player fills the PiP
+window (`layoutForPiPEnter` in `PictureInPictureManager.kt`). If the PiP window shows the whole
+app UI, check whether you are in Expo Go or a development build.
+
 ## A separate problem: going back
 
 If you go **back** to "Lessons" while PiP is active, the video screen unmounts, the player is
