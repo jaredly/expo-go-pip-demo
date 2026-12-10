@@ -1,0 +1,171 @@
+diff --git a/node_modules/expo-video/build/VideoView.js b/node_modules/expo-video/build/VideoView.js
+index a245785..622efd4 100644
+--- a/node_modules/expo-video/build/VideoView.js
++++ b/node_modules/expo-video/build/VideoView.js
+@@ -1,5 +1,6 @@
+ import { jsx as _jsx } from "react/jsx-runtime";
+ import { PureComponent, createRef } from 'react';
++import { Platform } from 'react-native';
+ import NativeVideoModule from './ExpoVideo';
+ import NativeVideoView, { NativeTextureVideoView } from './NativeVideoView';
+ /**
+@@ -69,8 +70,18 @@ export class VideoView extends PureComponent {
+    */ async stopPictureInPicture() {
+         return await this.nativeRef.current?.stopPictureInPicture();
+     }
++    handlePictureInPictureRestoreUserInterface = async () => {
++        let restored = false;
++        try {
++            restored = (await this.props.onPictureInPictureRestoreUserInterface?.()) === true;
++        }
++        finally {
++            // The native side keeps the Picture in Picture window open until it gets this answer.
++            await this.nativeRef.current?.completePictureInPictureRestore(restored);
++        }
++    };
+     render() {
+-        const { player, ...props } = this.props;
++        const { player, onPictureInPictureRestoreUserInterface, ...props } = this.props;
+         const playerId = player ? getPlayerId(player) : null;
+         if (NativeTextureVideoView && this.props.surfaceType === 'textureView') {
+             return /*#__PURE__*/ _jsx(NativeTextureVideoView, {
+@@ -79,8 +90,15 @@ export class VideoView extends PureComponent {
+                 ref: this.nativeRef
+             });
+         }
++        const restoreProps = Platform.OS === 'ios' && onPictureInPictureRestoreUserInterface
++            ? {
++                handlesPictureInPictureRestore: true,
++                onPictureInPictureRestoreUserInterface: this.handlePictureInPictureRestoreUserInterface,
++            }
++            : {};
+         return /*#__PURE__*/ _jsx(NativeVideoView, {
+             ...props,
++            ...restoreProps,
+             player: playerId,
+             ref: this.nativeRef
+         });
+diff --git a/node_modules/expo-video/build/VideoView.types.d.ts b/node_modules/expo-video/build/VideoView.types.d.ts
+index f2970f5..3359b33 100644
+--- a/node_modules/expo-video/build/VideoView.types.d.ts
++++ b/node_modules/expo-video/build/VideoView.types.d.ts
+@@ -86,6 +86,14 @@ export interface VideoViewProps extends ViewProps {
+      * @platform web
+      */
+     onPictureInPictureStop?: () => void;
++    /**
++     * A callback to call when the user taps the button in the Picture in Picture (PiP) window that returns to the app.
++     * Return `true` (or a promise that resolves to `true`) after this `VideoView` is visible again.
++     * Return `false` if you cannot show the view.
++     * Proposed API, added by this demo's patch. See the expo-video pull request.
++     * @platform ios
++     */
++    onPictureInPictureRestoreUserInterface?: () => boolean | Promise<boolean>;
+     /**
+      * Determines whether the player allows Picture in Picture (PiP) mode.
+      * > **Note:** The `supportsPictureInPicture` property of the [config plugin](#configuration-in-app-config)
+diff --git a/node_modules/expo-video/ios/OrientationAVPlayerViewController.swift b/node_modules/expo-video/ios/OrientationAVPlayerViewController.swift
+index c66e0fa..3d69bc8 100644
+--- a/node_modules/expo-video/ios/OrientationAVPlayerViewController.swift
++++ b/node_modules/expo-video/ios/OrientationAVPlayerViewController.swift
+@@ -220,6 +220,8 @@ internal class OrientationAVPlayerViewController: AVPlayerViewController, AVPlay
+         self?.pendingPiPCompletionHandler?(false)
+         self?.pendingPiPCompletionHandler = nil
+       })
++    } else if let restoreUserInterface = forwardDelegate?.playerViewController(_:restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:) {
++      restoreUserInterface(playerViewController, completionHandler)
+     } else {
+       completionHandler(false)
+     }
+diff --git a/node_modules/expo-video/ios/VideoModule.swift b/node_modules/expo-video/ios/VideoModule.swift
+index a34afc4..84e39be 100644
+--- a/node_modules/expo-video/ios/VideoModule.swift
++++ b/node_modules/expo-video/ios/VideoModule.swift
+@@ -33,7 +33,8 @@ public final class VideoModule: Module {
+         "onPictureInPictureStop",
+         "onFullscreenEnter",
+         "onFullscreenExit",
+-        "onFirstFrameRender"
++        "onFirstFrameRender",
++        "onPictureInPictureRestoreUserInterface"
+       )
+ 
+       Prop("player") { (view, player: VideoPlayer?) in
+@@ -123,6 +124,14 @@ public final class VideoModule: Module {
+       AsyncFunction("stopPictureInPicture") { view in
+         view.stopPictureInPicture()
+       }
++
++      Prop("handlesPictureInPictureRestore") { (view, handlesPictureInPictureRestore: Bool?) in
++        view.handlesPictureInPictureRestore = handlesPictureInPictureRestore ?? false
++      }
++
++      AsyncFunction("completePictureInPictureRestore") { (view: VideoView, restored: Bool) in
++        view.completePictureInPictureRestore(restored)
++      }
+     }
+ 
+     View(VideoAirPlayButtonView.self) {
+diff --git a/node_modules/expo-video/ios/VideoView.swift b/node_modules/expo-video/ios/VideoView.swift
+index 152c74e..9121353 100644
+--- a/node_modules/expo-video/ios/VideoView.swift
++++ b/node_modules/expo-video/ios/VideoView.swift
+@@ -43,6 +43,16 @@ public final class VideoView: ExpoView, AVPlayerViewControllerDelegate {
+   let onFullscreenEnter = EventDispatcher()
+   let onFullscreenExit = EventDispatcher()
+   let onFirstFrameRender = EventDispatcher()
++  let onPictureInPictureRestoreUserInterface = EventDispatcher()
++
++  var handlesPictureInPictureRestore = false {
++    didSet {
++      if !handlesPictureInPictureRestore {
++        completePictureInPictureRestore(false)
++      }
++    }
++  }
++  private var pendingPictureInPictureRestore: ((Bool) -> Void)?
+ 
+   var firstFrameObserver: NSKeyValueObservation?
+ 
+@@ -65,6 +75,8 @@ public final class VideoView: ExpoView, AVPlayerViewControllerDelegate {
+   }
+ 
+   deinit {
++    // AVKit keeps the Picture in Picture window open until the completion handler is called.
++    pendingPictureInPictureRestore?(false)
+     VideoManager.shared.unregister(videoView: self)
+     removeFirstFrameObserver()
+   }
+@@ -100,6 +112,12 @@ public final class VideoView: ExpoView, AVPlayerViewControllerDelegate {
+     playerViewController.stopPictureInPicture()
+   }
+ 
++  func completePictureInPictureRestore(_ restored: Bool) {
++    let completionHandler = pendingPictureInPictureRestore
++    pendingPictureInPictureRestore = nil
++    completionHandler?(restored)
++  }
++
+   // MARK: - AVPlayerViewControllerDelegate
+ 
+   #if os(tvOS)
+@@ -165,6 +183,19 @@ public final class VideoView: ExpoView, AVPlayerViewControllerDelegate {
+     onPictureInPictureStop()
+   }
+ 
++  public func playerViewController(
++    _ playerViewController: AVPlayerViewController,
++    restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
++  ) {
++    guard handlesPictureInPictureRestore else {
++      completionHandler(false)
++      return
++    }
++    completePictureInPictureRestore(false)
++    pendingPictureInPictureRestore = completionHandler
++    onPictureInPictureRestoreUserInterface()
++  }
++
+   public override func didMoveToWindow() {
+     // TV is doing a normal view controller present, so we should not execute
+     // this code
